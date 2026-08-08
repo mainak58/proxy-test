@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 )
 
 func getClientIP(r *http.Request) string {
@@ -28,39 +29,44 @@ func getClientIP(r *http.Request) string {
 	return ip
 }
 
+var (
+	mu        sync.Mutex
+	storeIpS1 = make(map[string]bool)
+	storeIpS2 = make(map[string]bool)
+	count     int
+)
+
 func homeHandler(w http.ResponseWriter, r *http.Request) {
 	server1 := os.Getenv("server1")
 	server2 := os.Getenv("server2")
 
-	_ = server1
-	_ = server2
-
 	ip := getClientIP(r)
 
 	hash := sha256.Sum256([]byte(ip))
+	hashString := hex.EncodeToString(hash[:])
 
-	storeIpS1 := make(map[string]string)
-	storeIpS2 := make(map[string]string)
+	mu.Lock()
+	defer mu.Unlock()
 
-	go func() {
-		for _, storedHash := range storeIpS1 {
-			if storedHash == hex.EncodeToString(hash[:]) {
-				fmt.Println("IP exists in server 1")
-				return
-			}
-		}
+	if storeIpS1[hashString] {
+		fmt.Fprintf(w, "Server 1: %s", server1)
+		return
+	}
 
-		for _, storedHash := range storeIpS2 {
-			if storedHash == hex.EncodeToString(hash[:]) {
-				fmt.Println("IP exists in server 2")
-				return
-			}
-		}
+	if storeIpS2[hashString] {
+		fmt.Fprintf(w, "Server 2: %s", server2)
+		return
+	}
 
-		fmt.Println("IP does not exist")
-	}()
+	if count%2 == 0 {
+		storeIpS1[hashString] = true
+		fmt.Fprintf(w, "Assigned to server 1: %s", server1)
+	} else {
+		storeIpS2[hashString] = true
+		fmt.Fprintf(w, "Assigned to server 2: %s", server2)
+	}
 
-	fmt.Fprintf(w, "Your IP address is: %s", ip)
+	count++
 }
 
 func main() {
